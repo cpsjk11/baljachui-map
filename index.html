@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>발자취 지도</title>
+  <style>
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; }
+    #map { background: #cfe8ff; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    // RN WebView가 ?appkey=... 로 JS 키를 넘겨준다(파일에 키를 박지 않음).
+    function getParam(n) {
+      var m = new RegExp('[?&]' + n + '=([^&]+)').exec(location.search);
+      return m ? decodeURIComponent(m[1]) : '';
+    }
+    var APPKEY = getParam('appkey');
+
+    function post(o) { try { window.ReactNativeWebView.postMessage(JSON.stringify(o)); } catch (e) {} }
+    window.onerror = function (m) { post({ type: 'error', msg: String(m) }); };
+
+    var map, overlays = [];
+    function clearOverlays() { overlays.forEach(function (o) { o.setMap(null); }); overlays = []; }
+
+    // RN이 injectJavaScript로 호출: window.__render({center, markers, path})
+    window.__render = function (data) {
+      if (!map) return;
+      clearOverlays();
+      var bounds = new kakao.maps.LatLngBounds(); var any = false;
+      (data.markers || []).forEach(function (m, i) {
+        var pos = new kakao.maps.LatLng(m.lat, m.lng);
+        var mk = new kakao.maps.Marker({ position: pos, map: map });
+        kakao.maps.event.addListener(mk, 'click', function () { post({ type: 'marker', index: i }); });
+        overlays.push(mk); bounds.extend(pos); any = true;
+      });
+      var path = data.path || [];
+      if (path.length >= 2) {
+        var pp = path.map(function (p) { return new kakao.maps.LatLng(p.lat, p.lng); });
+        var pl = new kakao.maps.Polyline({ path: pp, strokeWeight: 4, strokeColor: '#FF5A5F', strokeOpacity: 0.9 });
+        pl.setMap(map); overlays.push(pl);
+        pp.forEach(function (p) { bounds.extend(p); }); any = true;
+      }
+      if (any) { map.setBounds(bounds); }
+      else if (data.center) { map.setCenter(new kakao.maps.LatLng(data.center.lat, data.center.lng)); }
+    };
+
+    function initMap() {
+      map = new kakao.maps.Map(document.getElementById('map'), {
+        center: new kakao.maps.LatLng(37.5462, 126.99), level: 5,
+      });
+      post({ type: 'ready' });
+    }
+
+    if (!APPKEY) {
+      post({ type: 'error', msg: 'appkey 없음 (URL ?appkey= 누락)' });
+    } else {
+      var s = document.createElement('script');
+      s.onerror = function () { post({ type: 'error', msg: 'SDK 스크립트 로드 실패' }); };
+      s.onload = function () {
+        if (window.kakao && kakao.maps) { kakao.maps.load(initMap); }
+        else { post({ type: 'error', msg: 'kakao 객체 없음(도메인 인증 실패 가능)' }); }
+      };
+      s.src = 'https://dapi.kakao.com/v2/maps/sdk.js?autoload=false&appkey=' + APPKEY;
+      document.head.appendChild(s);
+    }
+  </script>
+</body>
+</html>
